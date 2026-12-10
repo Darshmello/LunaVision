@@ -6,3 +6,8 @@ __pycache__/
 !outputs/.gitkeep
 data/
 outputs/*.json
+
+# private, per-machine agent notes
+agents/*.local.md
+
+CLAUDE.local.md

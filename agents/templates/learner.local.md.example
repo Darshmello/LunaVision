@@ -1,0 +1,9 @@
+# Private learner profile (template)
+
+Copy this file to `agents/learner.local.md` (one folder up) and fill it in. That file is gitignored, so it stays on your machine.
+To use it on another computer, copy it there yourself (or keep it in your AI tool's global settings, see AGENTS.md).
+
+- Goals:
+- Background:
+- How I learn best:
+- Anything else agents should know:
