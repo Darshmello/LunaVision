@@ -78,20 +78,28 @@ def shadow_relief_lower_bound(mask: BoolGrid, grid: GridSpec, sun: Sun) -> float
     return float(best * np.tan(np.deg2rad(sun.elevation_deg)))
 
 
+def rover_window(rover: RoverConfig, res: float) -> int:
+    """Slope that matters is slope across the rover's wheels, not across one grid cell.
+    Smoothing window ~ one footprint radius (odd, at least 3 cells)."""
+    return max(3, 2 * int(round(0.5 * rover.footprint_radius_m / res)) + 1)
+
+
 class NegativeObstacleEstimator:
     """Hazard-aware estimator. `trust_dark_depth=False` is the key design choice."""
 
-    def __init__(self, grid: GridSpec, sun: Sun, rover: RoverConfig, trust_dark_depth: bool = False):
+    def __init__(self, grid: GridSpec, sun: Sun, rover: RoverConfig, trust_dark_depth: bool = False,
+                 sigma_trusted_m: float = _SIGMA_TRUSTED_M * 2.5):
         self.grid, self.sun, self.rover = grid, sun, rover
         self.trust_dark_depth = trust_dark_depth
+        self.sigma_trusted_m = sigma_trusted_m
 
     def estimate(self, wm: WorldModel) -> HazardMap:
         res = self.grid.resolution_m
-        has_depth = np.isfinite(wm.mean) & (np.sqrt(wm.var) < _SIGMA_TRUSTED_M * 2.5)
+        has_depth = np.isfinite(wm.mean) & (np.sqrt(wm.var) < self.sigma_trusted_m)
         dark = wm.ever_dark
         known = has_depth & (~dark | self.trust_dark_depth)
         shadow_blind = dark & ~known
-        z = _nan_smooth(np.where(known, wm.mean, np.nan))
+        z = _nan_smooth(np.where(known, wm.mean, np.nan), rover_window(self.rover, res))
         geom_hazard = known & (_slope_deg(z, res) > self.rover.max_slope_deg)
         geom_hazard = ndimage.binary_opening(geom_hazard, np.ones((2, 2)))  # drop 1-cell noise
         occluded = wm.ever_in_range & ~wm.ever_in_view
@@ -108,7 +116,7 @@ class BaselineEstimator:
 
     def estimate(self, wm: WorldModel) -> HazardMap:
         known = np.isfinite(wm.mean)
-        z = _nan_smooth(wm.mean)
+        z = _nan_smooth(wm.mean, rover_window(self.rover, self.grid.resolution_m))
         geom = known & (_slope_deg(z, self.grid.resolution_m) > self.rover.max_slope_deg)
         empty = np.zeros(self.grid.shape, bool)
         return HazardMap(self.grid, z, known, empty, empty, empty, geom, [], wm.t_capture_s)

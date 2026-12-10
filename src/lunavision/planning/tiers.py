@@ -48,7 +48,8 @@ def build_regions(hm: HazardMap, sun: Sun, rover: RoverConfig, pc: PlannerConfig
         ring = ndimage.binary_dilation(mask, iterations=3) & hm.known
         z = hm.elevation_m[ring | (mask & hm.known)]
         z = z[np.isfinite(z)]
-        stereo_relief = float(z.max() - z.min()) if z.size else 0.0
+        # robust relief: 2nd-98th percentile, so a few bad stereo matches can't fake a cliff
+        stereo_relief = float(np.percentile(z, 98) - np.percentile(z, 2)) if z.size else 0.0
         shadow_lb = shadow_relief_lower_bound(mask & hm.shadow_blind, g, sun)
         depth, basis = (shadow_lb, "shadow-length lower bound") if shadow_lb > stereo_relief else (stereo_relief, "measured relief")
         tier = classify(depth, extent, ambiguity, rover, pc)

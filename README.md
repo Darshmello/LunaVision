@@ -1,6 +1,6 @@
 # LunaVision v1: seeing the drops that hide in lunar shadows
 
-> **Everything here is simulation.** Terrain, sun shadows, stereo and mono depth, and inference latency are synthetic models labelled `[SYNTHETIC]`, `[SIMULATED]`, `[PLACEHOLDER]`, `[APPROXIMATION]` or `[SIMPLIFICATION]` in the code. No result here is a claim about real hardware or real lunar data.
+> **Everything in sections 1-4 is simulation; section 5 is a first test on real lab data.** Terrain, sun shadows, stereo and mono depth, and inference latency are synthetic models labelled `[SYNTHETIC]`, `[SIMULATED]`, `[PLACEHOLDER]`, `[APPROXIMATION]` or `[SIMPLIFICATION]` in the code. No result here is a claim about real hardware or real lunar data.
 
 ![overlay](docs/overlay_v1.png)
 
@@ -90,6 +90,7 @@ LunaVision/
 │   ├── sim/              # [SYNTHETIC] terrain, [SIMULATED] sensors
 │   ├── perception/       # latency layer, negative-obstacle estimator
 │   ├── planning/         # tiers, cost map, A*, rationale
+│   ├── real/             # NASA POLAR adapter (real stereo + LIDAR truth)
 │   ├── viz/              # overlay renderer
 │   └── evals/            # deterministic checks, rubric stub
 ├── scripts/              # run_demo, run_evals, draw_architecture
@@ -122,7 +123,44 @@ LunaVision/
 - Mono depth plus the blind-shadow rule also reaches the goal here, so **the shadow rule matters more than the depth sensor** in this scenario. That's worth saying out loud in the post.
 - Depth estimates are conservative lower bounds (big crater estimated at about 2.0 m, truth 3.5 m). They're good enough for tiering, not for science.
 
-## 5. Next 50-minute build block: animate it for X
+## 5. First test on real data: NASA POLAR
+
+![real data flow](docs/real_data_flow.png)
+
+[POLAR](https://ti.arc.nasa.gov/dataset/IRG_PolarDB/) (Wong et al., NASA Ames, 2017) is a 4 m x 4 m sandbox of regolith simulant, lit by a lamp at 8 deg elevation to mimic the lunar poles, and photographed with a real stereo pair. A LIDAR scan gives true depth to about 2 mm. **It's a lab analog, not the Moon.** We use terrain 11, a fresh 1.5 m crater, from camera position A, with four sun directions.
+
+```bash
+pip install -e ".[real]"          # adds opencv-python-headless + pandas
+bash scripts/fetch_polar.sh       # ~930 MB download
+python scripts/run_polar.py       # -> outputs/polar_report.md, outputs/polar_overlay_v1*.png
+```
+
+![polar overlay](docs/polar_overlay_v1.png)
+
+**Results** (full table in [docs/polar_results.md](docs/polar_results.md)). "Missed" means truly hazardous drop cells the map called safe.
+
+| sun | basic map missed | LunaVision v1 missed | LunaVision false alarms |
+|---|---|---|---|
+| 30 | 34% | 4% | 53% |
+| 180 (into the camera) | 75% | 16% | 84% |
+| 270 | 61% | 6% | 65% |
+| 350 | 41% | 1% | 59% |
+
+**What real data taught us:**
+1. **The core rule holds.** Calling dark, depth-less ground "blind" cuts missed drops 5 to 40 times compared with the basic map, in every lighting case.
+2. **The sim was wrong about shadows.** v1's sim assumed stereo sees *nothing* in shadow. Real 12-bit cameras still find depth in 37-58% of shadowed ground, accurate to about 7 mm (the same as in sunlight).
+3. **v1 is safe but too scared.** It marks 97-100% of the sandbox as no-go, so a real rover would just stop. The false alarms come from large blind regions merging into one giant zone.
+4. **Trusting shadow depth is a trade-off, not a free win.** Using it (v1.1) cuts false alarms (65% → 41% at sun 270) but raises misses there (6% → 17%).
+5. **Backlighting is the hardest case.** With the sun facing the camera (180), 60% of the view is dark and the misses are worst.
+
+**Assumptions to know about:**
+- The rover is scaled 1:8 to fit the lab (body radius 12.5 cm, so the 1.5 m crater behaves like a 12 m one).
+- Shadow detection is a single brightness threshold (Otsu's method) on one 256 ms exposure.
+- The lamp direction in our grid's frame is fitted from the laser scan's shadows, standing in for knowing the sun's position (marked `[CALIBRATION]`).
+- Stereo noise is assumed to be 0.5 px of disparity, averaged over the pixels in each cell.
+
+## 6. Next 50-minute build block: animate it for X
+
 
 **Goal:** `outputs/demo.gif`, a side-by-side animation where the left rover drives into the crater and the right rover sees the blind shadow appear and bends away. This becomes the video for the post.
 

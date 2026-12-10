@@ -4,3 +4,5 @@ outputs/*.md
 __pycache__/
 *.egg-info/
 !outputs/.gitkeep
+data/
+outputs/*.json
