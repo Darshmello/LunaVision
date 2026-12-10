@@ -20,31 +20,33 @@
 | v1 simulation `[SYNTHETIC]` | 10/10 evals pass. The basic map drives into the crater; LunaVision detours and says why. |
 | NASA POLAR lab data (real images) | Missed drops fall from 34-75% (basic map) to 1-16%. But 97-100% of the sandbox is marked no-go: **too cautious**. Fixing that is next. |
 
-**Reading map.** Every folder has a short README. Read top-down and stop when you have enough:
+**Reading map.** Read top-down and stop when you have enough. Folders with a 📘 have their own README.
 
 ```mermaid
 flowchart TD
-  R["README.md (you are here)<br/>problem, architecture, results"] --> P["src/lunavision/<br/>the package + data contracts"]
-  P --> S["sim/<br/>fake world"]
-  P --> PE["perception/<br/>known / blind / hazard"]
-  P --> PL["planning/<br/>tiers, margins, A*"]
-  P --> RE["real/<br/>NASA POLAR test"]
-  P --> EV["evals/<br/>safety as numbers"]
-  P --> V["viz/<br/>the pictures"]
-  R --> SC["scripts/ · tests/ · docs/<br/>run it, check it, see it"]
-  R --> AG["agents/ + AGENTS.md<br/>guide for AI assistants"]
+  R["README.md (you are here)<br/>problem, architecture, results"] --> T["src/lunavision/types.py<br/>the data contracts between parts"]
+  T --> S["sim/<br/>fake world"]
+  T --> PE["perception/<br/>known / blind / hazard"]
+  T --> PL["planning/<br/>tiers, margins, A*"]
+  T --> RE["📘 real/<br/>NASA POLAR test"]
+  T --> EV["📘 evals/<br/>safety as numbers"]
+  T --> V["viz/<br/>the pictures"]
+  R --> AG["📘 agents/ + AGENTS.md<br/>guide for AI assistants"]
 ```
 
-| I want to... | Go to |
+| Folder | In one line |
 |---|---|
-| understand the idea | [section 1](#1-the-problem-from-first-principles) below |
-| see how the code fits together | [`src/lunavision/README.md`](src/lunavision/README.md) |
-| understand the core "blind" rule | [`perception/README.md`](src/lunavision/perception/README.md) |
-| understand margins and detours | [`planning/README.md`](src/lunavision/planning/README.md) |
-| see the real-data results | [`real/README.md`](src/lunavision/real/README.md) and [section 5](#5-first-test-on-real-data-nasa-polar) |
-| run it | [section 3](#3-setup-from-scratch) and [`scripts/README.md`](scripts/README.md) |
-| know what "passes" means | [`evals/README.md`](src/lunavision/evals/README.md) |
-| work on it with an AI assistant | [`AGENTS.md`](AGENTS.md) and [`agents/README.md`](agents/README.md) |
+| `src/lunavision/` | the package. Modules only pass the dataclasses in `types.py` to each other; every tunable number is in `config.py`; `runner.py` is the closed loop. |
+| `sim/` | `[SYNTHETIC]` craters + low-sun shadows. Simulated stereo (blank in shadow, error ∝ range²) and a mono stand-in that guesses "flat" in shadow. |
+| `perception/` | fuses frames (`WorldModel`, inverse-variance) and labels every cell known / blind shadow / occluded / slope hazard. **The blind rule lives here.** |
+| `planning/` | groups cells into regions, gives each a tier and clearance budget, builds a cost map (hard floor + soft band), runs A*, and `explain()`s each detour. |
+| 📘 [`real/`](src/lunavision/real/README.md) | NASA POLAR loader + OpenCV stereo, and how to read the real-data results. |
+| 📘 [`evals/`](src/lunavision/evals/README.md) | what "safe" means as numbers: every check, what failure it catches, and the human rubric. |
+| `viz/` | renders the side-by-side overlay and the debug layers. |
+| `scripts/` | `run_demo.py`, `run_evals.py`, `run_polar.py`, `fetch_polar.sh` (~930 MB), `draw_*.py` for docs images. Outputs go to `outputs/` (git-ignored). |
+| `tests/` | `pytest -q`: 6 unit tests + every eval gate as a test. |
+| `docs/` | small images and result tables used by this README. |
+| 📘 [`agents/`](agents/README.md) | how AI assistants should work in this repo (entry: [`AGENTS.md`](AGENTS.md)). |
 
 **Words used everywhere** (one line each):
 - **Negative obstacle:** a hole, crater, trench, or drop (the opposite of a rock sticking up).
@@ -132,7 +134,6 @@ touch src/lunavision/__init__.py src/lunavision/{sim,perception,planning,viz,eva
 LunaVision/
 ├── pyproject.toml
 ├── src/lunavision/
-│   ├── README.md         # package map: how the parts connect
 │   ├── types.py          # typed contracts (start here)
 │   ├── config.py         # every tunable number
 │   ├── adapters.py       # PlatformAdapter + SimAdapter
@@ -150,7 +151,7 @@ LunaVision/
 └── outputs/              # everything scripts write (git-ignored)
 ```
 
-Each folder above has its own short `README.md`.
+`real/`, `evals/` and `agents/` have their own short `README.md`.
 
 ## 4. Evals
 
@@ -217,7 +218,7 @@ python scripts/run_polar.py       # -> outputs/polar_report.md, outputs/polar_ov
 
 | # | Milestone | Done looks like |
 |---|---|---|
-| M1 | **Fix over-caution**: stop blind regions merging into one giant no-go zone ([`planning/`](src/lunavision/planning/README.md)) | POLAR no-go area well under 100%, misses no higher than now |
+| M1 | **Fix over-caution**: stop blind regions merging into one giant no-go zone (`planning/tiers.py`) | POLAR no-go area well under 100%, misses no higher than now |
 | M2 | **Better evals**: a latency spike right at a rim; a "fraction of map drivable" POLAR metric | watchdog on vs. off give different results |
 | M3 | **Trust shadow depth smartly**: only where its variance is low | beats both v1 and v1.1 on the miss / false-alarm trade-off |
 | M4 | **Demo GIF** (plan below) | side-by-side GIF under 15 MB |

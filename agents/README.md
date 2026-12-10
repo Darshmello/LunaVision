@@ -28,7 +28,7 @@ flowchart TD
 
 ## The zones in one line each
 
-- 🟢 **AI builds it:** plotting, scripts, loaders, config wiring, docs (like these READMEs).
+- 🟢 **AI builds it:** plotting, scripts, loaders, config wiring, docs (like this README).
 - 🟡 **Build together:** tier thresholds, cost shape, world-model fusion, A*.
 - 🔴 **Learner writes it:** stereo depth, the blind-shadow rule, the shadow-length bound, margin math, evals, the over-caution fix.
 
