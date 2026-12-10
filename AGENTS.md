@@ -9,6 +9,16 @@ This repo has two goals, in this order:
 
 If you make goal 2 go faster by skipping goal 1, you failed. Code Darsh can't explain is a liability in an interview, not an asset.
 
+**How each tool loads this file** (so it's read every session without anyone pasting it):
+
+| Tool | How it finds AGENTS.md |
+|---|---|
+| OpenCode | Reads `AGENTS.md` at the repo root automatically ([docs](https://opencode.ai/docs/instructions/)). No `opencode.json` needed. |
+| Codex, Cursor, Copilot agents | Read `AGENTS.md` automatically. |
+| Claude Code | `CLAUDE.md` imports it with `@AGENTS.md`. |
+| Gemini CLI | `GEMINI.md` points here. |
+| claude.ai chats, Duet, Gemini web | Don't read the repo. Paste this file (or section 0) into their project instructions. |
+
 ---
 
 ## 0. The 30-second version (read this if nothing else)
