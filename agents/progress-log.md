@@ -5,6 +5,7 @@
 Agents: add one line per session at the top of this list. Keep it short.
 Format: `YYYY-MM-DD | rung | what the learner did themselves | quiz (pass/partial/retry) | next step`
 
+- 2026-12-10 | docs | READMEs added to every folder (top-down reading map, diagrams); AI-built, 🟢 zone | n/a | start M1 (fix over-caution) with a rung 6 refresher
 - 2026-12-10 | setup | AGENTS.md teacher guide added | n/a | start M1 (fix over-caution) with a rung 6 refresher
 
 ### Parked ideas

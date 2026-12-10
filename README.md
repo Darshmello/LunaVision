@@ -9,6 +9,55 @@
 
 ---
 
+## Start here (60-second tour)
+
+**One sentence:** a rover's depth sensor can't see into a black crater shadow, so LunaVision marks that ground **BLIND instead of safe**, sizes every hazard, keeps a margin that fits each one, and explains each detour.
+
+**Where it stands:**
+
+| | Result |
+|---|---|
+| v1 simulation `[SYNTHETIC]` | 10/10 evals pass. The basic map drives into the crater; LunaVision detours and says why. |
+| NASA POLAR lab data (real images) | Missed drops fall from 34-75% (basic map) to 1-16%. But 97-100% of the sandbox is marked no-go: **too cautious**. Fixing that is next. |
+
+**Reading map.** Every folder has a short README. Read top-down and stop when you have enough:
+
+```mermaid
+flowchart TD
+  R["README.md (you are here)<br/>problem, architecture, results"] --> P["src/lunavision/<br/>the package + data contracts"]
+  P --> S["sim/<br/>fake world"]
+  P --> PE["perception/<br/>known / blind / hazard"]
+  P --> PL["planning/<br/>tiers, margins, A*"]
+  P --> RE["real/<br/>NASA POLAR test"]
+  P --> EV["evals/<br/>safety as numbers"]
+  P --> V["viz/<br/>the pictures"]
+  R --> SC["scripts/ · tests/ · docs/<br/>run it, check it, see it"]
+  R --> AG["agents/ + AGENTS.md<br/>guide for AI assistants"]
+```
+
+| I want to... | Go to |
+|---|---|
+| understand the idea | [section 1](#1-the-problem-from-first-principles) below |
+| see how the code fits together | [`src/lunavision/README.md`](src/lunavision/README.md) |
+| understand the core "blind" rule | [`perception/README.md`](src/lunavision/perception/README.md) |
+| understand margins and detours | [`planning/README.md`](src/lunavision/planning/README.md) |
+| see the real-data results | [`real/README.md`](src/lunavision/real/README.md) and [section 5](#5-first-test-on-real-data-nasa-polar) |
+| run it | [section 3](#3-setup-from-scratch) and [`scripts/README.md`](scripts/README.md) |
+| know what "passes" means | [`evals/README.md`](src/lunavision/evals/README.md) |
+| work on it with an AI assistant | [`AGENTS.md`](AGENTS.md) and [`agents/README.md`](agents/README.md) |
+
+**Words used everywhere** (one line each):
+- **Negative obstacle:** a hole, crater, trench, or drop (the opposite of a rock sticking up).
+- **Stereo depth:** distance from how far a point shifts between two side-by-side cameras.
+- **Mono depth:** distance guessed from one image by a learned model. Always answers, even when it shouldn't.
+- **Blind:** seen, but dark, with no depth we trust. Treated as possibly dangerous.
+- **Occluded:** never in line of sight (hidden behind a rim).
+- **Tier:** how big a deal a hazard is: `NEGLIGIBLE`, `CAUTION`, `DETOUR`, `NO_GO`.
+- **Clearance budget:** how far to stay from a hazard, and what that distance is made of.
+- **Labels in code:** `[SYNTHETIC]` / `[SIMULATED]` = fake on purpose; `[PLACEHOLDER]` = a guessed number; `[APPROXIMATION]` / `[SIMPLIFICATION]` = a known shortcut; `[CALIBRATION]` = fitted from data.
+
+---
+
 ## 1. The problem, from first principles
 
 1. **A rover can only avoid what its depth sensor measures.** A *negative obstacle* (crater, trench, drop) is dangerous because of its wall, and you usually can't see the wall until you're at the rim. The rim blocks the line of sight into the hole.
@@ -83,6 +132,7 @@ touch src/lunavision/__init__.py src/lunavision/{sim,perception,planning,viz,eva
 LunaVision/
 ├── pyproject.toml
 ├── src/lunavision/
+│   ├── README.md         # package map: how the parts connect
 │   ├── types.py          # typed contracts (start here)
 │   ├── config.py         # every tunable number
 │   ├── adapters.py       # PlatformAdapter + SimAdapter
@@ -93,10 +143,14 @@ LunaVision/
 │   ├── real/             # NASA POLAR adapter (real stereo + LIDAR truth)
 │   ├── viz/              # overlay renderer
 │   └── evals/            # deterministic checks, rubric stub
-├── scripts/              # run_demo, run_evals, draw_architecture
+├── scripts/              # run_demo, run_evals, run_polar, fetch_polar.sh, draw_*
 ├── tests/                # pytest: units + eval gates
-└── docs/                 # images used by this README
+├── docs/                 # images and result tables used by the READMEs
+├── agents/               # guide for AI assistants (entry: AGENTS.md)
+└── outputs/              # everything scripts write (git-ignored)
 ```
+
+Each folder above has its own short `README.md`.
 
 ## 4. Evals
 
@@ -159,7 +213,19 @@ python scripts/run_polar.py       # -> outputs/polar_report.md, outputs/polar_ov
 - The lamp direction in our grid's frame is fitted from the laser scan's shadows, standing in for knowing the sun's position (marked `[CALIBRATION]`).
 - Stereo noise is assumed to be 0.5 px of disparity, averaged over the pixels in each cell.
 
-## 6. Next 50-minute build block: animate it for X
+## 6. Roadmap
+
+| # | Milestone | Done looks like |
+|---|---|---|
+| M1 | **Fix over-caution**: stop blind regions merging into one giant no-go zone ([`planning/`](src/lunavision/planning/README.md)) | POLAR no-go area well under 100%, misses no higher than now |
+| M2 | **Better evals**: a latency spike right at a rim; a "fraction of map drivable" POLAR metric | watchdog on vs. off give different results |
+| M3 | **Trust shadow depth smartly**: only where its variance is low | beats both v1 and v1.1 on the miss / false-alarm trade-off |
+| M4 | **Demo GIF** (plan below) | side-by-side GIF under 15 MB |
+| M5 | **Occlusion labelling** (Heckman 2007) for the "unknown" class | occluded cells labelled separately from shadow |
+
+Live status is kept in [`agents/05-architecture-and-status.md`](agents/05-architecture-and-status.md).
+
+## 7. A ready-made 50-minute build block: animate it for X
 
 
 **Goal:** `outputs/demo.gif`, a side-by-side animation where the left rover drives into the crater and the right rover sees the blind shadow appear and bends away. This becomes the video for the post.
