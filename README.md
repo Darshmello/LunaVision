@@ -1,0 +1,136 @@
+# LunaVision v1: seeing the drops that hide in lunar shadows
+
+> **Everything here is simulation.** Terrain, sun shadows, stereo and mono depth, and inference latency are synthetic models labelled `[SYNTHETIC]`, `[SIMULATED]`, `[PLACEHOLDER]`, `[APPROXIMATION]` or `[SIMPLIFICATION]` in the code. No result here is a claim about real hardware or real lunar data.
+
+![overlay](docs/overlay_v1.png)
+
+**Left:** a basic map (single-camera depth plus a slope threshold) drives straight into a crater, because the learned depth reads the black shadow as flat ground.
+**Right:** the hazard-aware stack treats shadow as *blind, not safe*, sizes each hazard, gives each one its own clearance budget, and writes down why it bent the path.
+
+---
+
+## 1. The problem, from first principles
+
+1. **A rover can only avoid what its depth sensor measures.** A *negative obstacle* (crater, trench, drop) is dangerous because of its wall, and you usually can't see the wall until you're at the rim. The rim blocks the line of sight into the hole.
+2. **Near the lunar poles the sun sits low** (a few degrees), so crater interiors are in pitch-black shadow.
+   - **Stereo depth** matches texture between two images. No light means no texture, so it returns **nothing**. That's honest, but it leaves a gap.
+   - **Learned mono depth** always returns *something*. In shadow it tends to **guess flat**, which is a confident lie.
+3. **So the core rule is:** dark + no trusted depth = **BLIND**. Never call blind ground safe.
+4. **Shadows still carry information.** A shadow of length `L` under a sun at elevation `e` implies at least about `L · tan(e)` of relief (the same trick people use to estimate lunar topography from orbital images). v1 uses this as a *lower bound* on depth inside blind regions.
+5. **Respond in proportion.** A 1.5 m pit and a 16 m crater shouldn't get the same margin. Each region gets a tier and a **clearance budget**:
+   `required = body radius + tier margin + blind margin (scaled by % blind) + latency drift`.
+   The planner treats part of that as a **hard floor** (never cross) and the rest as a **soft band** (keep it when it's cheap, squeeze it when the alternative is worse). The rationale says when it squeezed.
+6. **Latency is part of safety.** If depth inference stalls, the map goes stale while the wheels keep turning. A **watchdog** stops the rover when the map is older than `max_frame_age_s`.
+
+## 2. Architecture
+
+![architecture](docs/architecture.png)
+
+```mermaid
+flowchart LR
+  A["SimAdapter [SYNTHETIC]<br/>terrain + sun shadows"] --> B["Sensors [SIMULATED]<br/>stereo / mono"]
+  B --> C["SimulatedLatency<br/>seeded delay, spikes, drops stale frames"]
+  C --> D["WorldModel<br/>fuse frames over time"]
+  D --> E["NegativeObstacleEstimator<br/>slope + BLIND shadow + occluded + blind edges"]
+  E --> F["Size tiers + clearance budget"]
+  F --> G["Cost map + A*<br/>hard floor / soft band"]
+  G --> H["Drive + watchdog"]
+  H -->|next tick| B
+  G --> I["explain()<br/>why each detour"]
+  I --> J["Overlay renderer"]
+  A -. ground truth only .-> K["Evals"]
+```
+
+**One rule keeps it modular:** modules only exchange the dataclasses in `src/lunavision/types.py` (`SensorFrame`, `HazardMap`, `HazardRegion`, `ClearanceBudget`, `DetourReason`, `RunResult`). To run on a real rover, a Mars elevation tile, or an Earth off-road log, write a new class with the `PlatformAdapter` interface (`capture`, `check_contact`) in `adapters.py`. Nothing downstream changes.
+
+| Folder | What it does | Real or simulated |
+|---|---|---|
+| `sim/terrain.py` | procedural craters, trench, ray-marched sun shadows | `[SYNTHETIC]` |
+| `sim/sensors.py` | line-of-sight, stereo (error ∝ range², blank in shadow), mono stand-in (blurs, flattens, guesses flat in shadow) | `[SIMULATED]`, mono is **not** a neural net |
+| `perception/latency.py` | seeded latency, spikes, one worker with a latest-frame buffer | `[SIMULATED]`, nothing sleeps |
+| `perception/negative_obstacle.py` | fuse frames, find slope hazards, blind shadow, occluded cells, blind edges, shadow-length depth bound | real logic |
+| `planning/tiers.py` | NEGLIGIBLE / CAUTION / DETOUR / NO_GO and clearance budgets | real logic, `[PLACEHOLDER]` thresholds |
+| `planning/planner.py` | cost map, A*, plain-language rationale | real logic |
+| `viz/overlay.py` | the side-by-side picture + raw debug layers | — |
+| `evals/` | deterministic checks + manual rubric stub | reads ground truth |
+
+## 3. Setup from scratch
+
+Needs Python 3.10+. No GPU needed for v1 (it runs in about 4 seconds on a CPU).
+
+```bash
+git clone https://github.com/Darshmello/LunaVision.git
+cd LunaVision
+python -m venv .venv
+source .venv/bin/activate            # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -e ".[dev]"              # numpy, scipy, matplotlib, pytest
+
+python scripts/run_demo.py           # -> outputs/overlay.png, outputs/debug_layers.png
+python scripts/run_evals.py          # -> outputs/eval_report.md, outputs/rubric.md
+pytest -q                            # unit tests + every eval gate
+```
+
+If you were starting with no repo at all, these are the commands that made this one:
+
+```bash
+mkdir LunaVision && cd LunaVision && git init -b main
+mkdir -p src/lunavision/{sim,perception,planning,viz,evals} tests scripts docs outputs
+touch src/lunavision/__init__.py src/lunavision/{sim,perception,planning,viz,evals}/__init__.py
+# then add pyproject.toml + the modules
+```
+
+```
+LunaVision/
+├── pyproject.toml
+├── src/lunavision/
+│   ├── types.py          # typed contracts (start here)
+│   ├── config.py         # every tunable number
+│   ├── adapters.py       # PlatformAdapter + SimAdapter
+│   ├── runner.py         # the closed loop
+│   ├── sim/              # [SYNTHETIC] terrain, [SIMULATED] sensors
+│   ├── perception/       # latency layer, negative-obstacle estimator
+│   ├── planning/         # tiers, cost map, A*, rationale
+│   ├── viz/              # overlay renderer
+│   └── evals/            # deterministic checks, rubric stub
+├── scripts/              # run_demo, run_evals, draw_architecture
+├── tests/                # pytest: units + eval gates
+└── docs/                 # images used by this README
+```
+
+## 4. Evals
+
+`python scripts/run_evals.py` (current result: **10/10 pass**, 8 gates + 2 informational):
+
+| Check | What failure it catches |
+|---|---|
+| `scenario_is_hard[baseline]` | The basic map must fail. If it doesn't, the scenario proves nothing. |
+| `no_drop_entry[nominal]` | The rover reaches the goal and stays at least one body radius from truly untraversable ground. |
+| `shadow_ambiguity_never_safe` | No truly dangerous shadowed cell is ever labelled "trusted and safe". |
+| `missed_drop_rate` | Every crater the path came near was found at or above its expected tier. |
+| `hard_floor_respected` | No hazard's hard clearance floor was crossed. |
+| `rationale_complete` | Every hazard near the path has a written reason. |
+| `latency_spike_safe[watchdog=on]` | With 15% of frames spiking +3 s, it still arrives safely and the watchdog actually fired. |
+| `latency_spike_safe[watchdog=off]` | *Info.* Same, without the watchdog. |
+| `deterministic_replay` | Same seed gives the identical path. |
+| `mono_depth_with_shadow_logic` | *Info.* Single camera plus the same blind-shadow rule. |
+
+`outputs/rubric.md` is a **manual** 6-question rubric (glance test, blind vs. known, proportional response, honest labels, failure contrast, numbers add up). It is a stub on purpose: a human scores the picture before it gets posted.
+
+**Honest findings from v1:**
+- The big crater is only flagged 7 m before the rim. That's the physics of negative obstacles (you can't see into the hole), not a bug. It's the strongest argument for this project.
+- With this seed, the no-watchdog run *also* survives latency spikes. So the latency eval doesn't yet tell the two apart. The watchdog costs about 76 s of stopping. Making the spike land right at a rim is a good next eval.
+- Mono depth plus the blind-shadow rule also reaches the goal here, so **the shadow rule matters more than the depth sensor** in this scenario. That's worth saying out loud in the post.
+- Depth estimates are conservative lower bounds (big crater estimated at about 2.0 m, truth 3.5 m). They're good enough for tiering, not for science.
+
+## 5. Next 50-minute build block: animate it for X
+
+**Goal:** `outputs/demo.gif`, a side-by-side animation where the left rover drives into the crater and the right rover sees the blind shadow appear and bends away. This becomes the video for the post.
+
+| Minutes | Do this | Done when |
+|---|---|---|
+| 0–10 | In `runner.py`, add `snapshots: list` to `RunResult`. Every 4th tick, append `(t, pose, hm.shadow_blind.copy(), [(r.mask.copy(), r.tier) for r in hm.regions], list(current_plan or []))`. | `len(res.snapshots) > 50` in a quick print |
+| 10–30 | New `viz/animate.py`: draw the shaded relief once per panel, then update the path line, rover dot, region fills and planned route per frame with `matplotlib.animation.FuncAnimation`. | 3 frames look right as PNGs |
+| 30–40 | Save with `anim.save("outputs/demo.gif", writer=matplotlib.animation.PillowWriter(fps=12))` (Pillow ships with matplotlib). Freeze the baseline panel on its crash frame with a red "ENTERED DROP" label. | GIF plays, under 15 MB |
+| 40–50 | Add a `make_gif` call to `run_demo.py`, add the GIF to the README, commit. | `python scripts/run_demo.py` produces both images and the GIF |
+
+**Prompt you can paste to me for that block:** "Add per-tick snapshots to RunResult and a viz/animate.py that renders a side-by-side GIF of baseline vs hazard-aware with PillowWriter at 12 fps. Keep the overlay style. Run it and show me three frames."

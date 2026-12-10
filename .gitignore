@@ -1,0 +1,6 @@
+outputs/*.png
+outputs/*.md
+.venv/
+__pycache__/
+*.egg-info/
+!outputs/.gitkeep
