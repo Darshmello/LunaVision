@@ -9,6 +9,57 @@
 
 ---
 
+## Start here (60-second tour)
+
+**One sentence:** a rover's depth sensor can't see into a black crater shadow, so LunaVision marks that ground **BLIND instead of safe**, sizes every hazard, keeps a margin that fits each one, and explains each detour.
+
+**Where it stands:**
+
+| | Result |
+|---|---|
+| v1 simulation `[SYNTHETIC]` | 10/10 evals pass. The basic map drives into the crater; LunaVision detours and says why. |
+| NASA POLAR lab data (real images) | Missed drops fall from 34-75% (basic map) to 1-16%. But 97-100% of the sandbox is marked no-go: **too cautious**. Fixing that is next. |
+
+**Reading map.** Read top-down and stop when you have enough. Folders with a 📘 have their own README.
+
+```mermaid
+flowchart TD
+  R["README.md (you are here)<br/>problem, architecture, results"] --> T["src/lunavision/types.py<br/>the data contracts between parts"]
+  T --> S["sim/<br/>fake world"]
+  T --> PE["perception/<br/>known / blind / hazard"]
+  T --> PL["planning/<br/>tiers, margins, A*"]
+  T --> RE["📘 real/<br/>NASA POLAR test"]
+  T --> EV["📘 evals/<br/>safety as numbers"]
+  T --> V["viz/<br/>the pictures"]
+  R --> AG["📘 agents/ + AGENTS.md<br/>guide for AI assistants"]
+```
+
+| Folder | In one line |
+|---|---|
+| `src/lunavision/` | the package. Modules only pass the dataclasses in `types.py` to each other; every tunable number is in `config.py`; `runner.py` is the closed loop. |
+| `sim/` | `[SYNTHETIC]` craters + low-sun shadows. Simulated stereo (blank in shadow, error ∝ range²) and a mono stand-in that guesses "flat" in shadow. |
+| `perception/` | fuses frames (`WorldModel`, inverse-variance) and labels every cell known / blind shadow / occluded / slope hazard. **The blind rule lives here.** |
+| `planning/` | groups cells into regions, gives each a tier and clearance budget, builds a cost map (hard floor + soft band), runs A*, and `explain()`s each detour. |
+| 📘 [`real/`](src/lunavision/real/README.md) | NASA POLAR loader + OpenCV stereo, and how to read the real-data results. |
+| 📘 [`evals/`](src/lunavision/evals/README.md) | what "safe" means as numbers: every check, what failure it catches, and the human rubric. |
+| `viz/` | renders the side-by-side overlay and the debug layers. |
+| `scripts/` | `run_demo.py`, `run_evals.py`, `run_polar.py`, `fetch_polar.sh` (~930 MB), `draw_*.py` for docs images. Outputs go to `outputs/` (git-ignored). |
+| `tests/` | `pytest -q`: 6 unit tests + every eval gate as a test. |
+| `docs/` | small images and result tables used by this README. |
+| 📘 [`agents/`](agents/README.md) | how AI assistants should work in this repo (entry: [`AGENTS.md`](AGENTS.md)). |
+
+**Words used everywhere** (one line each):
+- **Negative obstacle:** a hole, crater, trench, or drop (the opposite of a rock sticking up).
+- **Stereo depth:** distance from how far a point shifts between two side-by-side cameras.
+- **Mono depth:** distance guessed from one image by a learned model. Always answers, even when it shouldn't.
+- **Blind:** seen, but dark, with no depth we trust. Treated as possibly dangerous.
+- **Occluded:** never in line of sight (hidden behind a rim).
+- **Tier:** how big a deal a hazard is: `NEGLIGIBLE`, `CAUTION`, `DETOUR`, `NO_GO`.
+- **Clearance budget:** how far to stay from a hazard, and what that distance is made of.
+- **Labels in code:** `[SYNTHETIC]` / `[SIMULATED]` = fake on purpose; `[PLACEHOLDER]` = a guessed number; `[APPROXIMATION]` / `[SIMPLIFICATION]` = a known shortcut; `[CALIBRATION]` = fitted from data.
+
+---
+
 ## 1. The problem, from first principles
 
 1. **A rover can only avoid what its depth sensor measures.** A *negative obstacle* (crater, trench, drop) is dangerous because of its wall, and you usually can't see the wall until you're at the rim. The rim blocks the line of sight into the hole.
@@ -93,10 +144,14 @@ LunaVision/
 │   ├── real/             # NASA POLAR adapter (real stereo + LIDAR truth)
 │   ├── viz/              # overlay renderer
 │   └── evals/            # deterministic checks, rubric stub
-├── scripts/              # run_demo, run_evals, draw_architecture
+├── scripts/              # run_demo, run_evals, run_polar, fetch_polar.sh, draw_*
 ├── tests/                # pytest: units + eval gates
-└── docs/                 # images used by this README
+├── docs/                 # images and result tables used by the READMEs
+├── agents/               # guide for AI assistants (entry: AGENTS.md)
+└── outputs/              # everything scripts write (git-ignored)
 ```
+
+`real/`, `evals/` and `agents/` have their own short `README.md`.
 
 ## 4. Evals
 
@@ -159,7 +214,19 @@ python scripts/run_polar.py       # -> outputs/polar_report.md, outputs/polar_ov
 - The lamp direction in our grid's frame is fitted from the laser scan's shadows, standing in for knowing the sun's position (marked `[CALIBRATION]`).
 - Stereo noise is assumed to be 0.5 px of disparity, averaged over the pixels in each cell.
 
-## 6. Next 50-minute build block: animate it for X
+## 6. Roadmap
+
+| # | Milestone | Done looks like |
+|---|---|---|
+| M1 | **Fix over-caution**: stop blind regions merging into one giant no-go zone (`planning/tiers.py`) | POLAR no-go area well under 100%, misses no higher than now |
+| M2 | **Better evals**: a latency spike right at a rim; a "fraction of map drivable" POLAR metric | watchdog on vs. off give different results |
+| M3 | **Trust shadow depth smartly**: only where its variance is low | beats both v1 and v1.1 on the miss / false-alarm trade-off |
+| M4 | **Demo GIF** (plan below) | side-by-side GIF under 15 MB |
+| M5 | **Occlusion labelling** (Heckman 2007) for the "unknown" class | occluded cells labelled separately from shadow |
+
+Live status is kept in [`agents/05-architecture-and-status.md`](agents/05-architecture-and-status.md).
+
+## 7. A ready-made 50-minute build block: animate it for X
 
 
 **Goal:** `outputs/demo.gif`, a side-by-side animation where the left rover drives into the crater and the right rover sees the blind shadow appear and bends away. This becomes the video for the post.
